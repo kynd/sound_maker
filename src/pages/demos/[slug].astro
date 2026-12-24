@@ -1,0 +1,24 @@
+---
+// One HTML shell for every demo; the demo itself is public/demos/<slug>/main.js
+import { getCollection } from 'astro:content';
+export async function getStaticPaths() {
+  return (await getCollection('pages')).map((p) => ({ params: { slug: p.slug }, props: { title: p.data.title } }));
+}
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const { slug } = Astro.params;
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{Astro.props.title} — Sound Maker</title>
+  <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600&family=Google+Sans+Code:wght@400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href={`${base}/lib/demo.css`} />
+</head>
+<body>
+  <div id="demo"></div>
+  <script is:inline type="module" src={`${base}/demos/${slug}/main.js`}></script>
+</body>
+</html>

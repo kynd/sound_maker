@@ -1,0 +1,21 @@
+import { demo, INK, BLUE, RED, FAINT, LINE, blue, clamp } from '../../lib/demo.js';
+
+const SRC = { code: ['Code of this library', 'lib/demo.js'], mp3: ['An MP3, not decoded', 'samples/guitar.mp3'], count: ['A formula counting up', null], self: ['Code of this demo', 'demos/data-as-sound/main.js'] }; let data = null, cv = null, src, on = 0; const root = new URL('../../', import.meta.url).href;
+const FORM = (t) => ((t >> 6 | t | t >> (t >> 16)) * 10 + ((t >> 11) & 7) * 3) & 255;
+async function load(k) { if (k === 'count') { data = Uint8Array.from({ length: 65536 }, (_, i) => FORM(i * 3)); } else data = new Uint8Array(await (await fetch(root + SRC[k][1])).arrayBuffer()).slice(0, 65536); cv = null; }
+function image(cols) { const rows = Math.ceil(data.length / cols), c = document.createElement('canvas'); c.width = cols; c.height = rows; const g = c.getContext('2d'), im = g.createImageData(cols, rows); for (let i = 0; i < cols * rows; i++) { const x = 255 - (data[i] ?? 0); im.data.set([x, x, x, 255], i * 4); } g.putImageData(im, 0, 0); cv = { c, cols, rows }; }
+load('self').then(() => window.__demo?.v && dispatchEvent(new Event('resize')));
+let row = 0, pos = 0;
+demo({
+  controls: { src: { label: 'File', options: Object.fromEntries(Object.entries(SRC).map(([k, x]) => [k, x[0]])), value: 'self' }, rate: { label: 'Bytes per second', min: 300, max: 44100, value: 8000, log: true }, cols: { label: 'Bytes per row', min: 16, max: 512, value: 128, step: 1, log: true }, rep: { label: 'Repeats per row', min: 1, max: 32, value: 6, step: 1, log: true }, bits: { label: 'Read as', options: { byte: 'Levels', bit: 'Single bits' }, value: 'byte' }, gate: { label: 'Row length played', min: 0.05, max: 1, value: 1 } },
+  start(a, p) {
+    row = 0; let r = 0, k = 0; const o = a.gain(0.5, a.filter('highpass', 20, 0.5)); let live = true; load(p.src).then(() => { if (!live) return;
+      a.clock((t) => { const C = Math.round(p.cols), rows = Math.max(1, Math.floor(data.length / C)); if (k >= Math.round(p.rep)) { k = 0; r = (r + 1) % rows; } r %= rows; k++; const bit = p.bits === 'bit', n = Math.floor(C * p.gate) * (bit ? 8 : 1), rate = p.rate * (bit ? 4 : 1), up = Math.max(1, Math.round(a.sr / rate)), d = C * (bit ? 8 : 1) * up / a.sr, x = new Float32Array(Math.max(2, n * up)); let m = 0; if (!bit) { for (let i = 0; i < C; i++) m += (data[r * C + i] ?? 0) / C; } for (let i = 0; i < x.length; i++) { const j = Math.floor(i / up); x[i] = bit ? ((data[r * C + (j >> 3)] >> (j & 7)) & 1) - 0.5 : ((data[r * C + j] ?? m) - m) / 128; } a.play(a.buffer(x), { t, dest: o, attack: 0, release: 0.0005, gain: 0.8 }); a.mark(t, { r, d }); return d; }); }); return () => { live = false; };
+  },
+  restart: ['src'],
+  draw(v, p) {
+    if (!data) return; const C = Math.round(p.cols); if (!cv || cv.cols !== C) image(C); const L = 30, W = v.w * 0.5, H = v.h - 60, m = v.recent(2).at(-1), r = m?.r ?? 0, vis = Math.max(6, Math.round(H / (W / C))), top = clamp(r - Math.floor(vis / 3), 0, Math.max(0, cv.rows - vis)); v.text('The file, one grey value per byte', L, 26, { color: INK }); v.g.imageSmoothingEnabled = false; v.g.drawImage(cv.c, 0, top, C, Math.min(vis, cv.rows), L, 40, W, Math.min(vis, cv.rows) / vis * H); const rh = H / vis, y = 40 + (r - top) * rh; v.rect(L - 3, y - 1, W + 6, Math.max(3, rh) + 2, null, BLUE); v.rect(L, y, W, Math.max(2, rh), blue(0.25));
+    const x = L + W + 40, w = v.w - x - 24; v.text('This row as a wave', x, 26, { color: BLUE }); const pts = []; for (let i = 0; i < C; i++) pts.push([x + i / C * w, 40 + H * 0.42 - (data[r * C + i] ?? 0) / 255 * H * 0.4], [x + (i + 1) / C * w, 40 + H * 0.42 - (data[r * C + i] ?? 0) / 255 * H * 0.4]); v.line(pts, { color: BLUE, width: 1.3 });
+    const cols = Math.floor(w / 7.4), ln = Math.floor(H * 0.46 / 17); v.text(p.src === 'code' || p.src === 'self' ? 'and as text' : 'and as numbers', x, 40 + H * 0.52); const s = p.src === 'code' || p.src === 'self' ? [...data.slice(r * C, r * C + cols * ln)].map((c) => c < 32 || c > 126 ? ' ' : String.fromCharCode(c)).join('') : [...data.slice(r * C, r * C + cols * ln / 3 | 0)].map((c) => c.toString(16).padStart(2, '0')).join(' '); for (let i = 0; i < ln; i++) v.text(s.slice(i * cols, (i + 1) * cols), x, 40 + H * 0.52 + 20 + i * 17, { mono: true, size: 11, color: INK });
+  },
+});

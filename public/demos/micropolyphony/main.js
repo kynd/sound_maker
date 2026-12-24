@@ -1,0 +1,15 @@
+import { demo, INK, BLUE, RED, FAINT, LINE, blue, mtof } from '../../lib/demo.js';
+
+const MEL = [0, 1, 0, -1, 1, 2, 0, -2, -1, 1, 3, 2, 0, -1, -3, -2, 0, 2, 4, 3, 1, -1, 0, 1]; let vo = [];
+demo({
+  controls: { voices: { label: 'Voices', min: 1, max: 24, value: 16, step: 1 }, same: { label: 'Difference in tempo', min: 0, max: 1, value: 0.6 }, speed: { label: 'Speed', min: 0.2, max: 6, value: 1, log: true, unit: 'notes/s' }, width: { label: 'Step size', min: 0.25, max: 3, value: 1, unit: 'semitones' }, sing: { label: 'Vowel', options: { a: 'ah', o: 'oh', u: 'oo' }, value: 'a' }, solo: { label: 'Mark one voice', toggle: true, value: true } },
+  start(a, p) {
+    const o = a.gain(2.8), rv = a.reverb(4, { wet: 0.7, bright: 0.45, dest: o }); const ctr = [60, 60]; this.fs = [0, 1, 2].map((i) => a.filter('bandpass', 700, 5, a.gain([1, 0.6, 0.16][i], o))); this.fs.forEach((f) => f.connect(rv));
+    vo = Array.from({ length: 24 }, (_, k) => { const g = a.gain(0, null), pan = a.pan(((k * 0.618) % 1) * 1.6 - 0.8, null); g.connect(pan); this.fs.forEach((f) => pan.connect(f)); const z = a.osc('sawtooth', 261, g), vb = a.osc('sine', 4.6 + (k % 7) * 0.2, a.gain(9, z.detune)); z.detune.value = (k * 7) % 11 - 5; const q = { k, i: 0, g, z, r: 1, m: 60 }; a.clock((t, i) => { q.r = 1 + (((k * 0.382) % 1) - 0.5) * 1.3 * p.same; const n = MEL[i % 24], drift = Math.floor(i / 24) % 3; q.m = 62 + n * p.width + [0, 3, -4][drift] * p.width; z.frequency.setTargetAtTime(mtof(q.m), t, 0.035); const on = k < p.voices; g.gain.setTargetAtTime(on ? 0.34 / Math.sqrt(p.voices) : 0, t, 0.25); const d = [1.5, 1, 0.5, 1, 2, 0.5, 0.75][(i * 3 + 1) % 7] / p.speed / q.r; if (on) a.mark(t, { k, m: q.m, d }); return d; }, 0.05 + (p.same > 0.02 ? k * 0.4 / p.speed : 0)); return q; });
+  },
+  live(a, p) { const F = { a: [760, 1200, 2800], o: [450, 820, 2700], u: [320, 720, 2600] }[p.sing]; this.fs.forEach((f, i) => a.set(f.frequency, F[i], 0.2)); },
+  draw(v, p) {
+    const L = 30, W = v.w - 60, y0 = 40, H = v.h - 56, T = 12, S = 9 * p.width, Y = (m) => y0 + H / 2 - (m - 62) / S * H * 0.46; v.legend(L, 26, ['The same melody in every voice', INK], ...(p.solo ? [['one of them marked', RED]] : [])); v.rect(L, y0, W, H, null, LINE); v.g.save(); v.g.beginPath(); v.g.rect(L, y0, W, H); v.g.clip(); const ev = v.recent(T + 4); if (!ev.length) for (let k = 0; k < p.voices; k++) { let x = L + k * 14; const pts = []; for (let i = 0; x < L + W; i++) { const w = 60 / (1 + (((k * 0.382) % 1) - 0.5) * 1.3 * p.same); pts.push([x, Y(62 + MEL[i % 24] * p.width) + k * 0.8], [x + w, Y(62 + MEL[i % 24] * p.width) + k * 0.8]); x += w; } v.line(pts, { color: k === 2 && p.solo ? RED : 'rgba(52,52,52,.3)', width: 1 }); }
+    for (let k = 23; k >= 0; k--) { const kk = p.solo && k === 0 ? 1 : k, pts = []; for (const m of ev) if (m.k === k) { const x = L + W - m.age / T * W, y = Y(m.m) + (k % 8 - 4) * 0.9; pts.push([x, y], [Math.min(L + W, x + m.d / T * W), y]); } if (pts.length) v.line(pts, { color: p.solo && k === 0 ? RED : 'rgba(52,52,52,.38)', width: p.solo && k === 0 ? 2.5 : 1.2 }); } v.g.restore();
+  },
+});

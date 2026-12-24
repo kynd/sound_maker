@@ -1,0 +1,14 @@
+import { demo, INK, BLUE, RED, FAINT, LINE, blue } from '../../lib/demo.js';
+
+const H = [2, 3, 4, 6, 7, 8, 9, 12, 14, 16, 18, 21, 27, 28, 32, 36, 49, 63]; const on = new Set([4, 6, 7, 9, 12, 21, 28]); let vs = {}, S = [];
+const eq = (h, x) => { const c = 12 * Math.log2(h), t = Math.round(c); return h * 2 ** ((t - c) * x / 12); };
+demo({
+  controls: { f: { label: 'Missing fundamental', min: 15, max: 60, value: 30, unit: 'Hz' }, temp: { label: 'Towards piano tuning', min: 0, max: 1, value: 0 }, bright: { label: 'Tone', options: { sine: 'Sine', triangle: 'Triangle', sawtooth: 'Sawtooth' }, value: 'triangle' }, slow: { label: 'Tones fade over', min: 0.05, max: 10, value: 2, log: true, unit: 's' }, change: { label: 'Change slowly', toggle: true, value: false } },
+  start(a, p) { const o = a.gain(0.42, this.lp = a.filter('lowpass', 3200, 0.4)); vs = {}; H.forEach((h, i) => { const g = a.gain(0, a.pan(((i * 0.618) % 1) * 1.4 - 0.7, o)); vs[h] = { g, z: a.osc(p.bright, h * p.f, g) }; }); a.clock((t) => { if (p.change) { const h = H[Math.floor(Math.random() * H.length)]; if (on.has(h) && on.size > 3) on.delete(h); else if (on.size < 9) on.add(h); this.live(a, p); } return 2.5; }, 2.5); },
+  live(a, p) { H.forEach((h) => { const q = vs[h]; if (!q) return; q.z.type = p.bright; a.set(q.z.frequency, p.f * eq(h, p.temp), 0.05); a.set(q.g.gain, on.has(h) ? 0.62 / Math.sqrt(on.size) / h ** 0.22 * (p.bright === 'sawtooth' ? 0.55 : 1) * 1.6 : 0, p.slow / 3); }); },
+  pointer(t, x, y, a, v) { if (t !== 'down') return; const hit = S.find((s) => x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h); if (!hit) return; on.has(hit.k) ? on.delete(hit.k) : on.add(hit.k); this.live(a, v.p); },
+  draw(v, p) {
+    const L = 30, W = v.w - 60, cols = 9, cw = W / cols, ch = 40; v.text('Multiples of one frequency, each a switch', L, 26, { color: INK }); S = H.map((h, i) => ({ k: h, x: L + (i % cols) * cw, y: 38 + Math.floor(i / cols) * (ch + 4), w: cw - 5, h: ch })); S.forEach((s) => { const o = on.has(s.k); v.rect(s.x, s.y, s.w, s.h, o ? BLUE : '#f5f5f5'); v.text(s.k, s.x + 8, s.y + 17, { color: o ? '#fff' : INK, weight: 600 }); v.text(Math.round(p.f * eq(s.k, p.temp)) + ' Hz', s.x + 8, s.y + 32, { size: 10, color: o ? 'rgba(255,255,255,.8)' : FAINT }); });
+    const y = 38 + 2 * (ch + 4) + 26, H2 = v.h - y - 16, pts = [], act = [...on], T = 3 / p.f, t0 = p.temp > 0.001 && v.playing ? v.time : 0; v.text('Three periods of the sum', L, y - 6, { size: 11 }); v.line([[L, y + H2 / 2], [L + W, y + H2 / 2]], { color: LINE }); for (let k = 1; k < 3; k++) v.line([[L + k * W / 3, y], [L + k * W / 3, y + H2]], { color: LINE }); for (let i = 0; i <= W; i++) { let s = 0; const t = i / W * T; for (const h of act) { const e = eq(h, p.temp); s += Math.sin(6.2832 * (p.f * e * t + p.f * (e - h) * t0)) / h ** 0.22; } pts.push([L + i, y + H2 / 2 - s / Math.max(2, act.length ** 0.8) * H2 * 0.62]); } v.line(pts, { width: 1.4 });
+  },
+});

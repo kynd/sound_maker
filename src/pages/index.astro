@@ -1,0 +1,27 @@
+---
+import { getCollection } from 'astro:content';
+import PageLayout from '../layouts/PageLayout.astro';
+import { GROUPS } from '../data/groups';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const pages = await getCollection('pages');
+const nav = GROUPS.map((g) => ({ ...g, pages: pages.filter((p) => p.data.group === g.id).sort((a, b) => a.data.order - b.data.order) }));
+const lead = 'Experiments in making sound from scratch, in the browser.';
+---
+<PageLayout title="Sound Maker" slug="" description={lead}>
+  <h1>Sound Maker</h1>
+  <p class="lead">{lead}</p>
+  <div class="prose">
+    <p>Every page is one idea about sound with one instrument to try it on. A drawing shows the mechanism while it runs, and a spectrogram under it shows what comes out. The code computes all of it live, except for a bank of thirteen short samples that the same code rendered in advance.</p>
+    <p>The sample-based pages also take your own material. A recording made on one page appears on all the others, and it never leaves the browser.</p>
+    {nav.map((g) => (
+      <section class="index-group" id={g.id}>
+        <h2>{g.label}</h2>
+        <p>{g.intro}</p>
+        {[...new Set(g.pages.map((p) => p.data.sub))].map((s) => (<>
+          {s && <div class="index-sub">{s}</div>}
+          <ul class="index-list">{g.pages.filter((p) => p.data.sub === s).map((p) => <li><a href={`${base}/${p.slug}/`}><span>{p.data.title}</span><span>{p.data.lead}</span></a></li>)}</ul>
+        </>))}
+      </section>
+    ))}
+  </div>
+</PageLayout>

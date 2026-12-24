@@ -1,0 +1,14 @@
+---
+// Signal path. "A > B > C"; `feedback` names what sits on the return path.
+interface Props { flow: string; feedback?: string }
+const { flow, feedback } = Astro.props;
+const boxes = flow.split('>').map((s) => s.trim());
+---
+<figure class="flow" aria-label={`Signal path: ${boxes.join(', then ')}${feedback ? `. ${feedback} feeds back to the start` : ''}`}>
+  <div class="flow-in">
+    <div class="flow-row">
+      {boxes.map((b, i) => (<>{i > 0 && <span class="flow-arrow" aria-hidden="true"></span>}<span class="flow-box">{b}</span></>))}
+    </div>
+    {feedback && <div class="flow-back"><span>{feedback}</span></div>}
+  </div>
+</figure>

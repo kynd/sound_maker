@@ -1,0 +1,16 @@
+import { demo, INK, BLUE, RED, FAINT, LINE, blue, mtof } from '../../lib/demo.js';
+
+const RT = { '3:4': [3, 4], '4:5:6': [4, 5, 6], '12:15:20': [12, 15, 20], 'e:π': [Math.E, Math.PI], '2:√2:1': [2, Math.SQRT2, 1] }; const MEL = []; { let m = 0, t = 0, s = 5; const r = () => (s = s * 16807 % 2147483647) / 2147483647; const D = [1, 1, 2, 1, 3, 1, 1, 2, 4], S = [0, 3, 5, 7, 10, 12, 15]; while (t < 96) { const d = D[Math.floor(r() * D.length)]; m = Math.max(0, Math.min(6, m + Math.floor(r() * 5) - 2)); MEL.push({ t, d, m: S[m] }); t += d; } } const LEN = 96;
+let plan = [], t0 = 0;
+demo({
+  strip: true,
+  controls: { ratio: { label: 'Tempo ratio', options: Object.keys(RT), value: '4:5:6' }, meet: { label: 'Meeting point', min: 0, max: 1, value: 0.6, fmt: (x) => Math.round(x * 100) + ' %' }, dur: { label: 'Length', min: 12, max: 90, value: 34, unit: 's', step: 1 }, thick: { label: 'Octaves', toggle: true, value: true }, seek: { label: 'Jump to the meeting', button: true } },
+  restart: ['ratio', 'meet', 'dur'],
+  build(p) { const R = RT[p.ratio], k = LEN / p.dur * 1, max = Math.max(...R), min = Math.min(...R); plan = R.map((r, v) => ({ v, r, u: p.dur / LEN * min / r })); const M = p.meet * LEN; const T = Math.max(...plan.map((q) => M * q.u)); plan.forEach((q) => { q.off = T - M * q.u; q.end = q.off + LEN * q.u; }); this.T = T; this.end = Math.max(...plan.map((q) => q.end)); },
+  start(a, p, from = 0) { this.build(p); t0 = a.now + 0.1 - from; const o = a.gain(0.8); o.connect(a.reverb(0.7, { wet: 0.15 })); plan.forEach((q) => { let i = MEL.findIndex((m) => q.off + m.t * q.u >= from); if (i < 0) return; const first = q.off + MEL[i].t * q.u - from; a.clock((t) => { const m = MEL[i]; if (!m) return null; const n = 45 + q.v * (plan.length > 2 ? 12 : 19) + m.m; for (const x of p.thick ? [0, 12] : [0]) a.play(a.tone('piano', +mtof(n + x).toFixed(1), { dur: 2.2, vel: 0.95 }), { t, gain: 0.3, dur: Math.min(0.5, m.d * q.u * 0.6), release: 0.05, dest: o, pan: [-0.6, 0, 0.6][q.v] }); i++; return MEL[i] ? (MEL[i].t - m.t) * q.u : null; }, 0.1 + first); }); a.clock(() => null, 0); const total = this.end - from; let n = 0; a.clock((t) => { if (n++) { setTimeout(() => { if (window.__demo.playing) window.__demo.set('ratio', p.ratio); }, 200); return null; } return total + 1.5; }); },
+  press(k, a, p) { a.end(); a.begin(); this.start(a, p, Math.max(0, this.T - 5)); },
+  draw(v, p, a) {
+    this.build(p); const L = 30, W = v.w - 60, y0 = 44, H = v.h - 64, X = (t) => L + t / this.end * W, C = [INK, BLUE, RED], now = v.playing ? v.t - t0 : -1, rh = H / plan.length; v.text('The same melody at different speeds, meeting once', L, 26, { color: INK });
+    v.line([[X(this.T), y0 - 4], [X(this.T), y0 + H]], { color: FAINT, width: 1 }); plan.forEach((q, i) => { const y = y0 + (plan.length - 1 - i) * rh; v.rect(X(q.off), y + 3, X(q.end) - X(q.off), rh - 6, '#f7f7f7'); for (const m of MEL) { const t = q.off + m.t * q.u, on = now >= t && now < t + m.d * q.u; v.rect(X(t), y + rh - 12 - m.m / 15 * (rh - 26), Math.max(1.5, m.d * q.u / this.end * W - 1), on ? 7 : 4, on ? RED : C[0]); } v.text(q.r % 1 ? q.r.toFixed(3) : q.r, X(q.off) + 5, y + 17, { size: 11, color: BLUE, weight: 600 }); }); if (now > 0) v.line([[X(now), y0 - 4], [X(now), y0 + H]], { color: BLUE, width: 2 });
+  },
+});

@@ -1,0 +1,25 @@
+---
+import { getCollection } from 'astro:content';
+import PageLayout from '../layouts/PageLayout.astro';
+import Flow from '../components/Flow.astro';
+import { GROUPS } from '../data/groups';
+
+export async function getStaticPaths() {
+  return (await getCollection('pages')).map((page) => ({ params: { slug: page.slug }, props: { page } }));
+}
+const { page } = Astro.props;
+const { Content } = await page.render();
+const { title, lead, flow, feedback, group, sub } = page.data;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const g = GROUPS.find((x) => x.id === group)!;
+const src = `${base}/demos/${page.slug}/`;
+---
+<PageLayout title={title} slug={page.slug} description={lead}>
+  <div class="crumb"><a href={`${base}/#${g.id}`}>{g.label}</a>{sub && ` / ${sub}`}</div>
+  <h1>{title}</h1>
+  <p class="lead">{lead}</p>
+  <div class="demo-embed"><iframe src={`${src}?embedded`} title={`${title}: demo`} allow="autoplay; microphone"></iframe></div>
+  <p class="demo-open"><a href={src} target="_blank" rel="noopener">open full size ↗</a></p>
+  <Flow flow={flow} feedback={feedback} />
+  <div class="prose"><Content /></div>
+</PageLayout>
