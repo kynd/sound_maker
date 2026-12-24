@@ -23,7 +23,7 @@ class Audio {
     shape.curve = cv; this.pre = c.createGain(); this.pre.gain.value = 1 / 8;
     this.volume = c.createGain(); this.analyser = c.createAnalyser(); this.analyser.fftSize = 4096; this.analyser.smoothingTimeConstant = 0;
     this.analyser.minDecibels = -100; this.analyser.maxDecibels = -20;
-    this.pre.connect(shape).connect(this.analyser); shape.connect(this.volume).connect(c.destination);
+    this.pre.connect(shape).connect(this.analyser); shape.connect(this.volume).connect(c.destination); this.final = shape;
   }
   get now() { return this.ctx.currentTime; }
   begin() { this.out = this.ctx.createGain(); this.out.gain.setValueAtTime(0, this.now); this.out.gain.linearRampToValueAtTime(1, this.now + 0.03); this.out.connect(this.pre); this.marks = []; this.t0 = this.now; }
@@ -93,8 +93,16 @@ class Audio {
 
 /* ── Your own recording, kept in this browser only ────────────────────── */
 const db = () => new Promise((ok, no) => { const r = indexedDB.open('sound-maker', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-const dbPut = async (v) => { const d = await db(); d.transaction('s', 'readwrite').objectStore('s').put(v, 'mine'); };
-const dbGet = async () => { const d = await db(); return new Promise((ok) => { const r = d.transaction('s').objectStore('s').get('mine'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); };
+const dbPut = async (v, key = 'mine') => { const d = await db(); return new Promise((ok, no) => { const x = d.transaction('s', 'readwrite'); x.objectStore('s').put(v, key); x.oncomplete = ok; x.onerror = () => no(x.error); }); };
+const dbGet = async (key = 'mine') => { const d = await db(); return new Promise((ok) => { const r = d.transaction('s').objectStore('s').get(key); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); };
+
+// 24-bit stereo WAV from [{L, R}, ...], with short fades so a cut in the middle of a sound does not click
+function wav(parts, sr) {
+  const n = parts.reduce((s, q) => s + q.L.length, 0), b = new DataView(new ArrayBuffer(44 + n * 6)), str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))), f1 = Math.min(n / 2, sr * 0.004), f2 = Math.min(n / 2, sr * 0.015);
+  str(0, 'RIFF'); b.setUint32(4, 36 + n * 6, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 6, true); b.setUint16(32, 6, true); b.setUint16(34, 24, true); str(36, 'data'); b.setUint32(40, n * 6, true);
+  let i = 0, o = 44; for (const { L, R } of parts) for (let j = 0; j < L.length; j++, i++) { const g = Math.min(1, i / f1, (n - 1 - i) / f2); for (const x of [L[j], R[j]]) { const q = Math.round(D.clamp(x * g, -1, 1) * 8388607); b.setInt16(o, q & 0xffff, true); b.setInt8(o + 2, q >> 16); o += 3; } }
+  return { blob: new Blob([b.buffer], { type: 'audio/wav' }), secs: n / sr };
+}
 
 /* ── Demo ─────────────────────────────────────────────────────────────── */
 export function demo(spec) {
@@ -105,7 +113,7 @@ export function demo(spec) {
   canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', spec.alt ?? document.title + ' visualization');
   const g = canvas.getContext('2d');
   const p = {}, ctl = {}; let a = null, playing = false, busy = false, stopFn = null, raf = 0, timer = 0;
-  const controls = { ...(spec.sample ? { sample: { label: 'Sound', options: { ...SAMPLES }, value: spec.sample } } : {}), ...spec.controls };
+  const controls = { ...(spec.sample ? { sample: { sec: spec.presets && 'Sound', label: 'Sound', options: { ...SAMPLES }, value: spec.sample } } : {}), ...spec.controls };
   const v = { p, w: 960, h: 440, playing: false, t: 0, px: 0.5, py: 0.5 };
 
   // Controls
@@ -113,8 +121,18 @@ export function demo(spec) {
   const playBtn = el('button', 'play', bar); playBtn.innerHTML = ICON.play; playBtn.setAttribute('aria-label', 'Play');
   const panel = el('div', 'panel', bar);
   const fmt = (c, x) => { if (c.fmt) return c.fmt(x); const s = Math.abs(x) >= 100 ? Math.round(x) : Math.abs(x) >= 10 ? x.toFixed(c.step >= 1 ? 0 : 1) : x.toFixed(c.step >= 1 ? 0 : c.step >= 0.1 ? 1 : 2); return s + (c.unit ? ' ' + c.unit : ''); };
+  const main = panel; let into = main;
+  if (spec.presets) {
+    const row = el('div', 'presets', main); el('span', 'sec-name', row, 'Presets');
+    for (const name of Object.keys(spec.presets)) { const b = el('button', 'ctl-btn chip', row, name); b.dataset.preset = name; b.classList.toggle('on', !Object.keys(spec.presets[name]).length); b.onclick = () => preset(name); }
+    const sh = el('button', 'ctl-btn chip shuffle', row, 'Shuffle'); sh.title = 'Random settings'; sh.onclick = shuffle;
+  }
   for (const [k, c] of Object.entries(controls)) {
-    if (c.button) { const b = el('button', 'ctl-btn', panel, c.label); b.onclick = async () => { if (!playing) await start(); if (playing) spec.press?.(k, a, p); draw(); }; ctl[k] = { set() {}, press: () => b.click() }; continue; }
+    if (c.sec) { const s = el('div', 'sec', main); el('span', 'sec-name', s, c.sec); into = el('div', 'panel', s); }
+    build(k, c, into);
+  }
+  function build(k, c, panel) {
+    if (c.button) { const b = el('button', 'ctl-btn', panel, c.label); b.onclick = async () => { if (!playing) await start(); if (playing) spec.press?.(k, a, p); draw(); }; ctl[k] = { set() {}, press: () => b.click() }; return; }
     p[k] = c.value;
     if (c.options) {
       const opts = Array.isArray(c.options) ? Object.fromEntries(c.options.map((o) => [o, o[0].toUpperCase() + o.slice(1)])) : c.options;
@@ -134,22 +152,22 @@ export function demo(spec) {
     }
   }
   if (spec.sample) {
-    const rec = el('button', 'ctl-btn', panel, 'Record'), file = el('input', '', panel); file.type = 'file'; file.accept = 'audio/*'; file.hidden = true;
+    const panel = ctl.sample.el.closest('.panel'), mic = el('button', 'ctl-btn', panel, 'Record mic'), file = el('input', '', panel); file.type = 'file'; file.accept = 'audio/*'; file.hidden = true;
     const open = el('button', 'ctl-btn', panel, 'Open file'); open.onclick = () => file.click(); file.onchange = () => file.files[0] && mine(file.files[0]);
-    let mr = null; rec.onclick = async () => {
+    let mr = null; mic.onclick = async () => {
       if (mr) { mr.stop(); return; }
       if (playing) stop();
       try {
         const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
         const parts = []; mr = new MediaRecorder(st); mr.ondataavailable = (e) => parts.push(e.data);
-        mr.onstop = () => { st.getTracks().forEach((t) => t.stop()); const type = mr.mimeType; mr = null; rec.textContent = 'Record'; rec.classList.remove('rec'); mine(new Blob(parts, { type })); };
-        mr.start(); rec.textContent = 'Stop recording'; rec.classList.add('rec'); const cur = mr; setTimeout(() => { if (mr === cur && mr) mr.stop(); }, 12000);
+        mr.onstop = () => { st.getTracks().forEach((t) => t.stop()); const type = mr.mimeType; mr = null; mic.textContent = 'Record mic'; mic.classList.remove('rec'); mine(new Blob(parts, { type })); };
+        mr.start(); mic.textContent = 'Stop mic'; mic.classList.add('rec'); const cur = mr; setTimeout(() => { if (mr === cur && mr) mr.stop(); }, 12000);
       } catch { say('The microphone is not available.'); }
     };
     addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) mine(f); });
-    dbGet().then((b) => b && addMine()).catch(() => {});
+    dbGet().then((b) => b && addMine()).catch(() => {}); dbGet('take').then((b) => b && addMine('take')).catch(() => {});
   }
-  const addMine = () => { const s = ctl.sample.el; if (!s.querySelector('[value=mine]')) { const o = el('option', '', s, 'Your recording'); o.value = 'mine'; } };
+  const addMine = (key = 'mine') => { const s = ctl.sample?.el; if (s && !s.querySelector(`[value=${key}]`)) { const o = el('option', '', s, key === 'mine' ? 'Your recording' : 'Your last take'); o.value = key; } };
   async function mine(blob) { const ab = await blob.arrayBuffer(); await dbPut(ab).catch(() => {}); mineData = ab; addMine(); a?.cache.delete('smp:mine'); try { await set('sample', 'mine'); if (!playing) await start(); } catch { say('This file could not be decoded.'); } }
   let mineData = null;
   const vol = el('label', 'ctl vol', bar); el('span', 'name', vol, 'Volume'); const vr = el('input', '', vol); vr.type = 'range'; vr.min = 0; vr.max = 1; vr.step = 'any';
@@ -158,36 +176,78 @@ export function demo(spec) {
 
   async function getSample(name) {
     const k = 'smp:' + name; if (a.cache.has(k)) return a.cache.get(k);
-    let raw; if (name === 'mine') raw = (mineData ?? await dbGet()).slice(0); else { const r = await fetch(`${ROOT}samples/${name}.mp3`); if (!r.ok) throw new Error('sample ' + name); raw = await r.arrayBuffer(); }
+    let raw; if (name === 'mine' || name === 'take') raw = ((name === 'mine' && mineData) || await dbGet(name)).slice(0); else { const r = await fetch(`${ROOT}samples/${name}.mp3`); if (!r.ok) throw new Error('sample ' + name); raw = await r.arrayBuffer(); }
     let b = await a.ctx.decodeAudioData(raw);
-    if (name === 'mine') { // trim silence, keep at most 12 s, normalize
+    if (name === 'mine' || name === 'take') { // trim silence, keep at most 12 s, normalize
       const x = b.getChannelData(0); let i = 0, j = x.length - 1, m = 0; for (const s of x) m = Math.max(m, Math.abs(s)); while (i < j && Math.abs(x[i]) < m * 0.03) i++; while (j > i && Math.abs(x[j]) < m * 0.01) j--;
       j = Math.max(j, Math.min(x.length - 1, i + a.sr * 0.3)); b = a.buffer(D.fadeEdges(D.normalize(x.slice(i, Math.min(j, i + 12 * a.sr)), 0.9), a.sr)); }
     a.cache.set(k, b); return b;
   }
 
+  // Apply many values at once; keys that are not controls go to spec.onPreset
+  async function apply(vals, name) {
+    const old = { ...p }, extra = {}; for (const [k, x] of Object.entries(vals)) if (k in p && ctl[k]) { p[k] = x; ctl[k].set(x); } else extra[k] = x;
+    if (name || Object.keys(extra).length) spec.onPreset?.(extra, name, a, p);
+    if (a && spec.sample && p.sample !== old.sample) { try { a.sample = await getSample(p.sample); } catch { p.sample = old.sample; ctl.sample.set(p.sample); say('This sound could not be loaded.'); } }
+    root.querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('on', b.dataset.preset === name));
+    if (!playing) await start(); else if (name || (spec.restart ?? []).some((k) => p[k] !== old[k]) || (p.sample !== old.sample && spec.restartOnSample !== false)) { a.end(); stopFn?.(); launch(); } else spec.live?.(a, p, null);
+    draw();
+  }
+  function preset(name) { const base = {}; for (const [k, c] of Object.entries(controls)) if (!c.button) base[k] = c.value; return apply({ ...base, ...spec.presets[name] }, name); }
+  // Random values, kept away from the far ends. A control can narrow it with rnd: [min, max] or opt out with rnd: false
+  function shuffle() {
+    const o = {}; for (const [k, c] of Object.entries(controls)) { if (c.button || c.rnd === false) continue;
+      if (c.options) { const q = Object.keys(Array.isArray(c.options) ? Object.fromEntries(c.options.map((x) => [x, x])) : c.options); o[k] = q[Math.floor(Math.random() * q.length)]; } else if ('toggle' in c) o[k] = Math.random() < 0.5;
+      else { const [lo, hi] = c.rnd ?? [c.min, c.max], u = c.rnd ? Math.random() : 0.08 + Math.random() * 0.84, x = c.log ? lo * (hi / lo) ** u : lo + (hi - lo) * u; o[k] = c.step >= 1 ? Math.round(x) : x; } }
+    spec.onShuffle?.(); return apply(o, null);
+  }
+
   async function set(k, x) {
-    p[k] = x; ctl[k]?.set(x);
+    root.querySelector('[data-preset].on')?.classList.remove('on'); p[k] = x; ctl[k]?.set(x);
     if (k === 'sample' && a) { try { a.sample = await getSample(x); } catch (e) { say('This sound could not be loaded.'); throw e; } }
     if (playing) { if ((spec.restart ?? []).includes(k) || (k === 'sample' && spec.restartOnSample !== false)) { a.end(); stopFn?.(); launch(); } else spec.live?.(a, p, k); }
     draw();
   }
   function launch() { a.begin(); stopFn = spec.start(a, p) ?? null; spec.live?.(a, p, null); }
-  async function start() {
+  async function start(before) {
     if (playing || busy) return; busy = true;
     try {
-      if (!a) { a = new Audio(); v.a = a; applyVol(); await a.ctx.audioWorklet.addModule(new URL('./worklets.js', import.meta.url)); a.samples = {}; }
+      if (!a) { a = new Audio(); v.a = a; applyVol(); await a.ctx.audioWorklet.addModule(new URL('./worklets.js', import.meta.url)); a.samples = {}; a.tap = new AudioWorkletNode(a.ctx, 'tap', { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [1] }); a.final.connect(a.tap).connect(a.ctx.destination); a.tap.port.onmessage = taped; }
       await a.ctx.resume();
       if (spec.sample) a.sample = await getSample(p.sample);
       for (const s of spec.samples ?? []) a.samples[s] = await getSample(s);
       parent !== window && parent.postMessage({ demoPlaying: true }, location.origin);
-      playing = v.playing = true; launch();
+      playing = v.playing = true; if (typeof before === 'function') before(); launch();
       playBtn.innerHTML = ICON.stop; playBtn.setAttribute('aria-label', 'Pause'); playBtn.classList.add('on');
       timer = setInterval(() => a.pump(), 25); raf = requestAnimationFrame(loop);
     } catch (e) { console.error(e); say('The sound could not start.'); }
     busy = false;
   }
-  function stop() { if (!playing) return; playing = v.playing = false; clearInterval(timer); cancelAnimationFrame(raf); stopFn?.(); a.end(); a.held = a.now; playBtn.innerHTML = ICON.play; playBtn.setAttribute('aria-label', 'Play'); playBtn.classList.remove('on'); draw(); }
+  function stop() { if (!playing) return; if (rec.on) setTimeout(endTake, 160); playing = v.playing = false; clearInterval(timer); cancelAnimationFrame(raf); stopFn?.(); a.end(); a.held = a.now; playBtn.innerHTML = ICON.play; playBtn.setAttribute('aria-label', 'Play'); playBtn.classList.remove('on'); draw(); }
+  /* Recording the output: before the volume slider, as heard at full level */
+  const rec = { on: false, parts: [], secs: 0 }, MAX = 600;
+  const rb = el('div', 'recbar', root), rBtn = el('button', 'ctl-btn rec-btn', rb);
+  const pick = (label, opts, key) => { const w = el('label', 'ctl sel', rb); el('span', 'name', w, label); const s = el('select', '', w); for (const [val, name] of Object.entries(opts)) { const o = el('option', '', s, name); o.value = val; } const old = localStorage.getItem(key); if (old in opts) s.value = old; s.addEventListener('change', () => localStorage.setItem(key, s.value)); return s; };
+  const rFrom = pick('Record from', { top: 'The top', here: 'This point' }, 'sm-rec-from'), rLen = pick('Length', { 0: 'Until stopped', 5: '5 s', 10: '10 s', 30: '30 s', 60: '1 min', 120: '2 min', 300: '5 min', own: 'Other…' }, 'sm-rec-len');
+  const ownW = el('label', 'ctl own', rb); el('span', 'name', ownW, 'Seconds'); const own = el('input', '', ownW); own.type = 'number'; own.min = 0.1; own.max = MAX; own.step = 0.1; own.value = localStorage.getItem('sm-rec-own') ?? 20; own.onchange = () => { own.value = D.clamp(+own.value || 20, 0.1, MAX); localStorage.setItem('sm-rec-own', own.value); };
+  const showOwn = () => { ownW.hidden = rLen.value !== 'own'; }; rLen.addEventListener('change', showOwn); showOwn();
+  const take = el('div', 'take', rb), clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; let url = null;
+  const showRec = () => { rBtn.classList.toggle('rec', rec.on); rBtn.textContent = !rec.on ? 'Record output' : rec.max ? `Stop ${clock(rec.secs)} / ${clock(rec.max)}` : `Stop ${clock(rec.secs)}`; rFrom.disabled = rLen.disabled = own.disabled = rec.on; }; showRec();
+  function beginTake() { rec.on = true; rec.parts = []; rec.secs = 0; const s = rLen.value === 'own' ? D.clamp(+own.value || 20, 0.1, MAX) : +rLen.value; rec.max = s; a.tap.port.postMessage({ go: Math.round((s || MAX) * a.sr) }); showRec(); }
+  function endTake() { if (rec.on) a.tap.port.postMessage({ halt: true }); }
+  function taped({ data }) {
+    if (data.L.length) rec.parts.push(data); rec.secs += data.L.length / a.sr; if (!data.end) return showRec();
+    rec.on = false; showRec(); if (!rec.parts.length) return; const w = wav(rec.parts, a.sr); rec.parts = []; take.replaceChildren(); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(w.blob); rec.last = w;
+    const au = el('audio', '', take); au.controls = true; au.src = url; au.onplay = () => stop(); const d = new Date(), z = (x) => String(x).padStart(2, '0');
+    const save = el('a', 'ctl-btn', take, `Save WAV, ${w.secs.toFixed(1)} s`); save.href = url; save.download = `sound-maker-${location.pathname.split('/').filter(Boolean).pop()}-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.wav`;
+    const use = el('button', 'ctl-btn', take, 'Use as a sound'); use.title = 'Adds this take to the Sound menu of every page that has one'; use.onclick = async () => { try { await dbPut(await w.blob.arrayBuffer(), 'take'); a.cache.delete('smp:take'); addMine('take'); if (spec.sample) { au.pause(); await set('sample', 'take'); if (!playing) await start(); } else say('Saved as “Your last take” in the Sound menu of the sample pages.'); } catch { say('This take could not be stored.'); } };
+  }
+  rBtn.onclick = async () => {
+    if (rec.on) return endTake(); if (busy) return; take.querySelector('audio')?.pause();
+    if (rFrom.value === 'here' && playing) return beginTake();
+    if (playing) { stop(); await new Promise((r) => setTimeout(r, 220)); } // let the old sound fade before the first sample
+    await start(beginTake);
+  };
   playBtn.onclick = () => playing ? stop() : start();
   addEventListener('message', (e) => { if (e.origin === location.origin && e.data === 'demo-stop') stop(); });
   addEventListener('keydown', (e) => { if (e.code === 'Space' && !/BUTTON|INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); playBtn.click(); } });
@@ -250,6 +310,6 @@ export function demo(spec) {
     for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, (e) => { if (!down) return; down = v.down = false; const [x, y] = at(e); if (a) spec.pointer('up', x, y, a, v); draw(); });
   }
   new ResizeObserver(size).observe(root); addEventListener('resize', size); queueMicrotask(size); document.fonts?.ready.then(draw);
-  window.__demo = { get a() { return a; }, p, ctl, controls, set, start, stop, get playing() { return playing; }, v };
+  window.__demo = { rec, preset, shuffle, presets: Object.keys(spec.presets ?? {}), get a() { return a; }, p, ctl, controls, set, start, stop, get playing() { return playing; }, v };
   return { set, start, stop, p };
 }

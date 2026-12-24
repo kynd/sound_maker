@@ -23,7 +23,17 @@ select, .ctl-btn { font: inherit; font-size: 12px; color: var(--fg); background:
 .sel select { height: 24px; width: 100%; padding: 0 4px; font-size: 11.5px; }
 .ctl-btn { height: 30px; padding: 0 12px; white-space: nowrap; } .ctl-btn:hover { background: #f4f4f4; }
 .ctl-btn.on { background: var(--fg); border-color: var(--fg); color: #fff; }
-.ctl-btn.rec { background: #d9583b; border-color: #d9583b; color: #fff; }
+.ctl-btn.rec, .ctl-btn.rec:hover { background: #d9583b; border-color: #d9583b; color: #fff; }
+.presets { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sec { flex-basis: 100%; display: flex; gap: 14px; align-items: flex-start; border-top: 1px solid #f0f0f0; padding-top: 10px; } .sec .panel { min-height: 0; }
+.sec-name { flex: none; width: 62px; font-size: 11px; font-weight: 600; color: var(--fg); line-height: 1.5; }
+.chip { height: 26px; border-radius: 13px; } .shuffle { border-style: dashed; }
+.recbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
+.recbar .ctl { min-width: 112px; } .recbar select, .recbar .own input { height: 30px; font-size: 12px; } .recbar .own { min-width: 0; } .recbar [hidden] { display: none; }
+.own input { font: inherit; width: 72px; border: 1px solid #d8d8d8; border-radius: 6px; padding: 0 8px; color: var(--fg); }
+.rec-btn { min-width: 122px; font-variant-numeric: tabular-nums; } .rec-btn::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #d9583b; margin-right: 7px; } .rec-btn.rec::before { background: #fff; border-radius: 1px; }
+.take { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .take audio { height: 30px; width: 230px; } .take a { display: inline-flex; align-items: center; text-decoration: none; }
+.ctl-btn:disabled, select:disabled, input:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .msg { position: absolute; left: 20px; top: 14px; font-size: 12px; background: var(--fg); color: #fff; padding: 6px 12px; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .2s; } .msg.on { opacity: 1; }
-@media (max-width: 620px) { .bar { flex-wrap: wrap; gap: 12px; padding: 12px; } .panel { order: 3; flex-basis: 100%; gap: 12px; } .ctl:not(.vol) { min-width: 0; width: calc(50% - 6px); } .ctl.vol { margin-left: auto; width: 120px; } }
+@media (max-width: 620px) { .sec { flex-direction: column; gap: 8px; } .sec-name { width: auto; } .presets .sec-name { flex-basis: 100%; } .recbar { padding: 12px; } .recbar .ctl.own { width: auto; } .take audio { width: 100%; } .bar { flex-wrap: wrap; gap: 12px; padding: 12px; } .panel { order: 3; flex-basis: 100%; gap: 12px; } .ctl:not(.vol) { min-width: 0; width: calc(50% - 6px); } .ctl.vol { margin-left: auto; width: 120px; } }

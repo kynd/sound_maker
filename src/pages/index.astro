@@ -13,6 +13,7 @@ const lead = 'Experiments in making sound from scratch, in the browser.';
   <div class="prose">
     <p>Every page is one idea about sound with one instrument to try it on. A drawing shows the mechanism while it runs, and a spectrogram under it shows what comes out. The code computes all of it live, except for a bank of thirteen short samples that the same code rendered in advance.</p>
     <p>The sample-based pages also take your own material. A recording made on one page appears on all the others, and it never leaves the browser.</p>
+    <p>Every demo can record its output as a WAV file, from the top or from any point, until stopped or for a set length. A take can go back in as a sound for the next page.</p>
     {nav.map((g) => (
       <section class="index-group" id={g.id}>
         <h2>{g.label}</h2>

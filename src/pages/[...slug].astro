@@ -9,7 +9,9 @@ export async function getStaticPaths() {
 }
 const { page } = Astro.props;
 const { Content } = await page.render();
-const { title, lead, flow, feedback, group, sub } = page.data;
+const { title, lead, flow, feedback, group, sub, uses } = page.data;
+const all = await getCollection('pages');
+const from = uses.map((s) => { const q = all.find((x) => x.slug === s); if (!q) throw new Error(`${page.slug}: no page called ${s}`); return q; });
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const g = GROUPS.find((x) => x.id === group)!;
 const src = `${base}/demos/${page.slug}/`;
@@ -21,5 +23,8 @@ const src = `${base}/demos/${page.slug}/`;
   <div class="demo-embed"><iframe src={`${src}?embedded`} title={`${title}: demo`} allow="autoplay; microphone"></iframe></div>
   <p class="demo-open"><a href={src} target="_blank" rel="noopener">open full size ↗</a></p>
   <Flow flow={flow} feedback={feedback} />
-  <div class="prose"><Content /></div>
+  <div class="prose">
+    {from.length > 0 && <p class="uses">Built from {from.map((q, i) => <>{i > 0 && (i === from.length - 1 ? ', and ' : ', ')}<a href={`${base}/${q.slug}/`}>{q.data.title}</a></>)}.</p>}
+    <Content />
+  </div>
 </PageLayout>

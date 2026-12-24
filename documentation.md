@@ -16,12 +16,13 @@ Nothing else needs editing. The sidebar, index, search, demo page
 
 ```yaml
 title: Granular synthesis
-group: manipulation        # basics | manipulation | scenes | contemporary
+group: manipulation        # basics | manipulation | scenes | contemporary | toys
 order: 4                   # position inside the group
 sub: Onkyokei              # optional small heading inside the group
 lead: One sentence, also shown in the index.
 flow: Sample > Grains > Sum > Out     # drawn as boxes and arrows
 feedback: Filter           # optional label on a return path
+uses: [granular, reverse]  # optional: slugs of pages this one builds on, shown as links
 ```
 
 Math is written `$...$` and `$$...$$`. Groups live in `src/data/groups.ts`.
@@ -61,13 +62,34 @@ output is faded and torn down on pause, so demos never clean up nodes themselves
   `ring`, `rect`, `wave`, `spectrum`, `score`, `recent`. The strip with waveform and spectrogram
   under each drawing is automatic.
 
+### Presets and sections
+
+Sound toys add two things. `presets` puts a row of buttons above the controls; each preset lists
+only the values that differ from the defaults. Keys that are not controls (a pattern, a chord) go to
+`onPreset(extra, name, a, p)`. A **Shuffle** button comes with it; a control can narrow its random range
+with `rnd: [min, max]` or stay out with `rnd: false`, and `onShuffle()` can reroll other state.
+`sec: 'Echo'` on a control starts a labelled group.
+
+`public/lib/toys.js` holds what the toys share: scales, even rhythms, a limiter (`master`), an echo.
+
+## Recording
+
+Every demo has a recorder below its controls; demos need no code for it. The `tap` worklet copies the
+output after the soft ceiling and before the volume slider, so the slider does not affect a take.
+**The top** stops the demo, waits for the old sound to fade, and restarts it with the first sample
+of the take. **This point** joins a running demo. A set length is exact to the sample; the longest take
+is 10 minutes. Takes are 24-bit stereo WAV with a few milliseconds of fade at each end. Pausing ends a take.
+**Use as a sound** stores the take in the visitor's browser (IndexedDB, key `take`) and adds it to every
+Sound menu, next to a microphone recording (key `mine`).
+
 ## Library
 
 | File | Holds |
 |---|---|
 | `public/lib/dsp.js` | Pure DSP: FFT, filters, friction, and instruments. No Web Audio |
-| `public/lib/worklets.js` | Processors with sample-level feedback: feedback, friction, tube, gendy, crush, freeze, cross, stretch |
-| `public/lib/demo.js` | Audio helpers, controls, recording, drawing |
+| `public/lib/worklets.js` | Processors with sample-level feedback: feedback, friction, tube, gendy, crush, freeze, cross, stretch, and the recorder's tap |
+| `public/lib/demo.js` | Audio helpers, controls, presets, recording, drawing |
+| `public/lib/toys.js` | Scales, rhythms, limiter, and echo for the sound toys |
 | `scripts/make-samples.mjs` | Renders `public/samples/*.mp3` from `dsp.js` (`npm run samples`, needs ffmpeg) |
 
 The samples are synthesized by these models. None is a microphone recording. A visitor's own

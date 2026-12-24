@@ -16,6 +16,19 @@ class Base extends AudioWorkletProcessor {
   view(make, every = 12) { if (this.tick++ % every === 0) this.port.postMessage(make()); }
 }
 
+// Taps the output for the recorder. {go: frames} starts (0 = until stopped), {halt: true} ends.
+registerProcessor('tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.on = false; this.port.onmessage = ({ data }) => { if (data.go != null) { this.on = true; this.left = data.go || Infinity; this.fresh(); } else if (data.halt && this.on) this.finish(); }; }
+  fresh() { this.n = 0; this.L = new Float32Array(8192); this.R = new Float32Array(8192); }
+  flush(end) { const L = this.L.slice(0, this.n), R = this.R.slice(0, this.n); this.port.postMessage({ L, R, end }, [L.buffer, R.buffer]); this.n = 0; }
+  finish() { this.on = false; this.flush(true); }
+  process([x]) {
+    if (!this.on) return true; const n = x[0]?.length ?? 128;
+    for (let i = 0; i < n; i++) { this.L[this.n] = x[0]?.[i] ?? 0; this.R[this.n++] = x[1]?.[i] ?? x[0]?.[i] ?? 0; if (--this.left <= 0) { this.finish(); break; } if (this.n === 8192) this.flush(false); }
+    return true;
+  }
+});
+
 // Delay loop with a resonant filter, gain and saturation: a mixer patched into itself.
 registerProcessor('feedback', class extends Base {
   constructor(o) { super(o); this.buf = new Float32Array(sampleRate); this.w = 0; this.f = new SVF(sampleRate); this.lo = new SVF(sampleRate); this.dc = 0; this.y = 0; this.env = 0; this.trace = new Float32Array(512); this.ti = 0; }
@@ -172,7 +185,7 @@ registerProcessor('cross', class extends Spectral {
 registerProcessor('stretch', class extends Base {
   constructor(o) { super(o); this.setup(); }
   got(k) { if (k === 'size') this.setup(); if (k === 'data') this.at = 0; }
-  setup() { const N = this.N = this.p.size[0]; this.fft = new FFT(N); this.win = Float32Array.from({ length: N }, (_, i) => Math.sin(Math.PI * i / N)); this.ola = new Float32Array(N); this.w = 0; this.at ??= 0; this.pos = N / 2; }
+  setup() { const N = this.N = this.p.size[0]; this.fft = new FFT(N); this.win = Float32Array.from({ length: N }, (_, i) => Math.sin(Math.PI * i / N)); this.ola = new Float32Array(N); this.w = 0; this.at ??= 0; this.pos = N / 2 - Math.floor((this.p.phase ?? 0) * N / 2); }
   process(_, [[out]]) {
     this.glide(); const { N } = this, d = this.p.data;
     for (let i = 0; i < out.length; i++) {
