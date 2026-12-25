@@ -1,8 +1,7 @@
 import { demo, INK, BLUE, RED, FAINT, LINE, blue, clamp, modal } from '../../lib/demo.js';
-import { master, echo, deg, SCALE, ROOT, steps, S, euclid } from '../../lib/toys.js';
+import { master, echo, deg, SCALE, ROOT, steps, S, euclid, MATERIALS as NM, mix } from '../../lib/toys.js';
 
-const M = { string: { r: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], d: (i) => 2.6 / (1 + i * 0.35) }, bar: { r: [1, 2.756, 5.404, 8.933, 13.34, 18.64, 24.8, 31.9, 39.8, 48.5], d: (i) => 2.6 / (1 + i * 0.8) }, skin: { r: [1, 1.594, 2.136, 2.296, 2.653, 2.918, 3.156, 3.5, 3.6, 4.06], d: (i) => 0.45 / (1 + i * 0.4) }, bell: { r: [0.5, 1, 1.2, 1.5, 2, 2.51, 2.66, 3.01, 4.1, 5.43], d: (i) => 5.5 / (1 + i * 0.45) } };
-const K = ['string', 'bar', 'skin', 'bell'], NM = ['String', 'Metal bar', 'Skin', 'Bell'], wts = (x, y) => [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y], mix = (x, y) => { const w = wts(x, y); return M.string.r.map((_, i) => ({ r: Math.exp(K.reduce((s, k, j) => s + w[j] * Math.log(M[k].r[i]), 0)), d: Math.exp(K.reduce((s, k, j) => s + w[j] * Math.log(M[k].d(i)), 0)) })); }; let box, pos = null, cur = [0, 0, 1, 2, 4, 3];
+let box, pos = null, cur = [0, 0, 1, 2, 4, 3];
 demo({
   presets: {
     'Something in between': {}, 'Wood that is not wood': { x: 0.45, y: 0.55, ring: 0.35, hard: 0.35, hits: 9, step: 0.12, scale: 'hira', echo: 0.15 }, 'Slow bells of rubber': { x: 0.75, y: 0.9, ring: 1.6, hard: 0.15, step: 0.3, hits: 5, root: 34, swell: 0.4, wash: 0.6 },

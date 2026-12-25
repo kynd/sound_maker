@@ -4,7 +4,7 @@ const pages = defineCollection({
   type: 'content',
   schema: z.object({
     title: z.string(),
-    group: z.enum(['basics', 'manipulation', 'scenes', 'contemporary', 'toys']),
+    group: z.enum(['basics', 'manipulation', 'scenes', 'contemporary', 'toys', 'layers', 'lights']),
     order: z.number(),
     // Smaller heading inside a group, e.g. "Onkyokei"
     sub: z.string().optional(),

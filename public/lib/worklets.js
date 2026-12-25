@@ -204,3 +204,36 @@ registerProcessor('stretch', class extends Base {
     return this.alive;
   }
 });
+
+// Loudness of the input as a control signal, 0 to 1. `sens` decides how loud counts as fully on.
+registerProcessor('follow', class extends Base {
+  constructor(o) { super(o); this.pk = 0; this.e = 0; }
+  process([x], [[out]]) {
+    this.glide(); const p = this.p, dec = Math.exp(-1 / (0.012 * sampleRate)), at = 1 - Math.exp(-1 / (Math.max(0.0005, p.atk ?? 0.004) * sampleRate)), re = 1 - Math.exp(-3 / (Math.max(0.01, p.rel ?? 0.2) * sampleRate));
+    for (let i = 0; i < out.length; i++) {
+      let m = 0; for (const c of x) m = Math.max(m, Math.abs(c[i])); this.pk = Math.max(m * (p.sens ?? 2.5), this.pk * dec);
+      const g = Math.min(1, this.pk); this.e += (g - this.e) * (g > this.e ? at : re); out[i] = this.e;
+    }
+    this.view(() => ({ e: this.e }), 6);
+    return this.alive;
+  }
+});
+
+// A row of tuned strings that whatever comes in sets ringing
+registerProcessor('strings', class extends Base {
+  constructor(o) { super(o); this.s = []; this.tune(); }
+  got(k) { if (k === 'freqs') this.tune(); }
+  tune() { this.p.freqs.forEach((f, i) => { this.s[i] ??= { b: new Float32Array(4096), w: 0, lp: 0, e: 0 }; this.s[i].f = f; }); this.s.length = this.p.freqs.length; }
+  process([x], [[out]]) {
+    this.glide(); const p = this.p, c = clamp(p.bright ?? 0.6, 0.02, 1), inp = x[0], g = 0.9 / Math.sqrt(this.s.length); out.fill(0);
+    for (const s of this.s) {
+      const L = clamp(sampleRate / s.f - (1 - c) / c, 2, 4090), fb = Math.min(0.9995, 10 ** (-3 / (s.f * Math.max(0.02, p.ring ?? 1))));
+      for (let i = 0; i < out.length; i++) {
+        const r = s.w - L + 4096, k = Math.floor(r), u = r - k, y = s.b[k & 4095] * (1 - u) + s.b[(k + 1) & 4095] * u; s.lp += (y - s.lp) * c;
+        s.b[s.w] = Math.tanh(s.lp * fb + (inp ? inp[i] : 0) * 0.5); s.w = (s.w + 1) & 4095; out[i] += y * g; s.e += (y * y - s.e) * 0.0005;
+      }
+    }
+    this.view(() => ({ e: this.s.map((s) => Math.sqrt(s.e)) }), 8);
+    return this.alive;
+  }
+});

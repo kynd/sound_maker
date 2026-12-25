@@ -1,0 +1,24 @@
+import { demo, rig, cut, deg, euclid, tick, thump, BPM, AMT, REL, SPEED, AIR, SCALE, ROOT, SCALES, last, inside, INK, BLUE, RED, LINE, blue, clamp, S, pick } from '../../lib/rig.js';
+
+const R = rig({ rain: ['Rain', '#7d8b99', 0.25], strings: ['Strings', BLUE, 1, { f: () => 1500 }], bass: ['Bass', INK, 0.8] }, [['bass', 'strings', 'duck', (p) => p.duck], ['bass', 'rain', 'duck', (p) => p.duck * 0.7], ['rain', 'strings', 'filter', (p) => p.open, { sens: 3, rel: 0.4 }]]);
+let node = null, N = 7, drops = [], fr = [];
+demo({
+  sample: 'drops', restartOnSample: false,
+  presets: {
+    'Tuned roof': {}, 'Gravel harp': { sample: 'gravel', ring: 3, scale: 'pure', root: 38, bpm: 70, bright: 0.45, wash: 0.5 }, 'Drums inside a piano': { sample: 'drums', ring: 1.4, own: 0, root: 45, scale: 'minor', bright: 0.8, l_rain: 0.4, bpm: 112, kicks: 6 }, 'Chord made of dust': { sample: 'vinyl', own: 0.9, dens: 22, ring: 6, bright: 0.3, scale: 'penta', root: 33, wash: 0.65, l_bass: 0.4 },
+    'Voice behind the grid': { sample: 'voice', own: 0, ring: 0.8, bright: 0.9, scale: 'harm', root: 45, duck: 0.5 }, 'Zither in a storm': { sample: 'gravel', own: 1, dens: 40, ring: 0.5, bright: 0.95, bpm: 138, duck: 0.95, rel: 0.2, scale: 'hira', root: 50 },
+  },
+  controls: {
+    speed: SPEED(1), own: AMT('More drops', 0.5), dens: { label: 'Drops', min: 0.5, max: 60, value: 9, log: true, unit: 'per second', rnd: [3, 30] }, ring: { sec: 'Strings', label: 'Ring for', min: 0.1, max: 12, value: 2.4, log: true, unit: 's', rnd: [0.4, 6] }, bright: { label: 'Brightness', min: 0.1, max: 1, value: 0.6, rnd: [0.3, 0.95] }, change: { label: 'New chord every', min: 1, max: 8, value: 2, step: 1, unit: 'bars' }, slide: AMT('Slides there', 0.1),
+    duck: { sec: 'Between', ...AMT('Bass pushes the rest', 0.75) }, rel: REL(0.35), open: { label: 'Rain brightens', min: 0, max: 5, value: 2.5, unit: 'octaves' }, bpm: { sec: 'Bass', ...BPM(92) }, kicks: { label: 'Notes in 16 steps', min: 0, max: 12, value: 5, step: 1, rnd: [2, 7] }, scale: SCALE('minor'), root: ROOT(42, 30, 55), ...AIR(0.12, 0.35), ...R.levels,
+  },
+  drop(a, p, t, u, g) { a.play(a.tone('noiseHit', { f: [1200, 2400, 5000][Math.random() * 3 | 0], q: 0.8, decay: 0.012, mode: 'band' }), { t, attack: 0, gain: g, dest: R.L.rain }); drops.push({ t, u }); if (drops.length > 60) drops.shift(); },
+  start(a, p) {
+    drops = []; const L = R.start(a, p), n = SCALES[p.scale][1].length, tune = (c) => fr = Array.from({ length: N }, (_, k) => deg(p.scale, Math.round(k * n / 3.5) + c, p.root + 12)); tune(0); node = a.node('strings', { freqs: fr, ring: p.ring, bright: p.bright }, a.gain(2.1, L.strings)); L.rain.connect(node); let cur = [...fr], C = [0, -2, 1, 3];
+    a.clock((t, i) => { const st = 15 / p.bpm, s = i % 16; if (s === 0) { a.play(cut(a, a.sample, (i / 16 * 0.21) % 1, st * 16 * p.speed), { t, rate: p.speed, dur: st * 16 + 0.01, attack: 0.01, release: 0.03, gain: 0.7, dest: L.rain }); } const c = C[Math.floor(i / 16 / p.change) % 4]; if (i % (16 * p.change) === 0) tune(c); cur = cur.map((x, k) => x + (fr[k] - x) * (1 - p.slide * 0.97)); node.p({ freqs: [...cur] }); if (euclid(16, p.kicks)[s]) { a.play(a.tone('pluck', deg(p.scale, c, p.root - (p.root > 40 ? 12 : 0)), { damp: 0.7, bright: 0.25, dur: 1.4 }), { t, gain: 0.8, dest: L.bass }); a.blip(deg(p.scale, c, p.root - (p.root > 40 ? 12 : 0)), { t, dur: 0.3, gain: 0.35, dest: L.bass }); } return st; });
+    a.clock((t) => { if (p.own > 0.01) this.drop(a, p, t, Math.random(), p.own * (0.3 + Math.random() ** 2)); return -Math.log(1 - Math.random() * 0.98) / p.dens; });
+  },
+  live(a, p) { node.p({ ring: p.ring, bright: p.bright }); R.live(a, p); },
+  pointer(t, x, y, a, v) { if (t === 'down' && R.tap(x, y)) return; if (t === 'up') return; const b = R.area(v); if (inside(b, x, y) && Math.random() < (t === 'down' ? 1 : 0.35)) this.drop(a, v.p, a.now, clamp((x - b.x) / b.w), 1.4); },
+  draw(v, p) { const b = R.area(v), y0 = b.y + b.h * 0.32, E = v.playing ? node?.view.e : null; v.text('Each drop pushes all strings. Dragging makes it pour.', 30, 26, { color: INK }); for (let k = 0; k < N; k++) { const y = y0 + (k + 0.5) / N * (b.h * 0.66), e = clamp((E?.[N - 1 - k] ?? 0.03) * 7), n = 2 + (N - k) % 4; v.line(Array.from({ length: 80 }, (_, i) => { const u = i / 79; return [b.x + u * b.w, y + Math.sin(u * Math.PI * n) * Math.sin(v.t * (30 + k * 4)) * e * 15]; }), { color: e > 0.08 ? BLUE : INK, width: 1 + (k / N) * 1.8 }); v.dot(b.x, y, 3); v.dot(b.x + b.w, y, 3); } const D = v.playing ? drops : [{ t: v.t - 0.1, u: 0.2 }, { t: v.t - 0.2, u: 0.55 }, { t: v.t - 0.04, u: 0.8 }]; for (const d of D) { const q = v.t - d.t; if (q > -0.12 && q < 0.35) { const x = b.x + d.u * b.w; if (q < 0.02) v.line([[x, y0 + q * 700 - 10], [x, y0 + q * 700]], { color: '#7d8b99', width: 2 }); else v.ring(x, y0 + 8, q * 40, `rgba(125,139,153,${1 - q * 2.8})`); } } R.draw(v, p); },
+});

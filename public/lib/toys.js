@@ -22,3 +22,10 @@ export function echo(a, { t = 0.3, fb = 0.4, wet = 0.3, tone = 2600, dest } = {}
 }
 // Smooth random walk between 0 and 1
 export const wander = (x = Math.random()) => { let to = x; return (rate) => { if (Math.random() < rate * 0.6) to = Math.random(); x += (to - x) * clamp(rate); return x; }; };
+
+// Four materials as overtone ratios and ring times; mix(x, y) blends them on a square
+const M = { string: { r: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], d: (i) => 2.6 / (1 + i * 0.35) }, bar: { r: [1, 2.756, 5.404, 8.933, 13.34, 18.64, 24.8, 31.9, 39.8, 48.5], d: (i) => 2.6 / (1 + i * 0.8) }, skin: { r: [1, 1.594, 2.136, 2.296, 2.653, 2.918, 3.156, 3.5, 3.6, 4.06], d: (i) => 0.45 / (1 + i * 0.4) }, bell: { r: [0.5, 1, 1.2, 1.5, 2, 2.51, 2.66, 3.01, 4.1, 5.43], d: (i) => 5.5 / (1 + i * 0.45) } };
+const K = ['string', 'bar', 'skin', 'bell'];
+export const MATERIALS = ['String', 'Metal bar', 'Skin', 'Bell'];
+const wts = (x, y) => [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y];
+export const mix = (x, y) => { const w = wts(x, y); return M.string.r.map((_, i) => ({ r: Math.exp(K.reduce((s, k, j) => s + w[j] * Math.log(M[k].r[i]), 0)), d: Math.exp(K.reduce((s, k, j) => s + w[j] * Math.log(M[k].d(i)), 0)) })); };
